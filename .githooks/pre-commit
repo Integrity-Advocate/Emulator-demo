@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Formats the staged TypeScript/JSON with oxfmt, re-stages it, and refuses the
+# commit on any oxlint error — what `pnpm validate` checks, caught before CI.
+# Partially staged files are only checked, never rewritten. Bypass once with
+# `git commit --no-verify`.
+set -o pipefail
+root=$(git rev-parse --show-toplevel) || exit 0
+cd "$root" || exit 0
+
+staged=()
+while IFS= read -r -d '' f; do staged+=("$f"); done < <(
+  git diff --cached --name-only --diff-filter=ACMR -z -- '*.ts' '*.tsx' '*.js' '*.mjs' '*.json'
+)
+[ ${#staged[@]} -eq 0 ] && exit 0
+
+oxfmt=./node_modules/.bin/oxfmt
+oxlint=./node_modules/.bin/oxlint
+if [ ! -x "$oxfmt" ] || [ ! -x "$oxlint" ]; then
+  echo "pre-commit: oxfmt/oxlint not installed; run 'pnpm install'. Skipping."
+  exit 0
+fi
+
+dirty=$(git diff --name-only)
+safe=(); mixed=()
+for f in "${staged[@]}"; do
+  if printf '%s\n' "$dirty" | grep -qxF "$f"; then mixed+=("$f"); else safe+=("$f"); fi
+done
+
+if [ ${#safe[@]} -gt 0 ]; then
+  "$oxfmt" --no-error-on-unmatched-pattern "${safe[@]}" >/dev/null || { echo "pre-commit: oxfmt failed."; exit 1; }
+  git add -- "${safe[@]}"
+fi
+if [ ${#mixed[@]} -gt 0 ] && ! "$oxfmt" --check --no-error-on-unmatched-pattern "${mixed[@]}" >/dev/null 2>&1; then
+  echo "pre-commit: staged with unstaged edits and not formatted:"; printf '  %s\n' "${mixed[@]}"
+  echo "Run 'pnpm format', stage, and commit again."; exit 1
+fi
+"$oxlint" --no-error-on-unmatched-pattern "${staged[@]}" || { echo; echo "pre-commit: oxlint reported errors."; exit 1; }
+exit 0

@@ -1,0 +1,11 @@
+# Single-page app fallback for Apache.
+# Real files and directories are served as-is; everything else goes to index.html
+# so client-side routes like /quiz/quiz-1 resolve.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
